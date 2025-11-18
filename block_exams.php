@@ -51,15 +51,16 @@ class block_exams extends block_base {
     public function get_content(): stdClass {
         global $OUTPUT;
 
-        if ($this->content !== null) {
-            return $this->content;
-        }
-
         $this->content = new stdClass();
         $this->content->footer = '';
 
         $template = new stdClass();
         $template->exams = $this->get_exams();
+
+        // Hide the block when no exams.
+        if (!$template->exams) {
+            return $this->content;
+        }
 
         // Render from template.
         $this->content->text = $OUTPUT->render_from_template('block_exams/content', $template);
