@@ -51,6 +51,10 @@ class block_exams extends block_base {
     public function get_content(): stdClass {
         global $OUTPUT;
 
+        if ($this->content !== null) {
+            return $this->content;
+        }
+
         $this->content = new stdClass();
         $this->content->footer = '';
 
@@ -132,8 +136,6 @@ class block_exams extends block_base {
                         $exams[$mod->customdata['timeopen']] = $this->get_exam($mod, $courseobject);
                     }
                 }
-
-
             }
         }
 
@@ -147,10 +149,12 @@ class block_exams extends block_base {
     /**
      * User exam data for mustache.
      *
-     * @return stdClass - mustache data
+     * @param cm_info $mod The course module object (cm).
+     * @param stdClass $courseobject The course object.
+     * @return stdClass - mustache data.
      */
-    public function get_exam($mod, $courseobject): stdClass {
-        global $DB;
+    public function get_exam(cm_info $mod, stdClass $courseobject): stdClass {
+        global $USER, $DB;
 
         $template = new stdClass();
         $template->coursename = $courseobject->fullname;
@@ -160,8 +164,16 @@ class block_exams extends block_base {
         $template->timeopen = $mod->customdata['timeopen'];
 
         // TODO - timelimit - is there a better core way to get this?
-        // TODO - for extensions etc we need to look at user overrides.
-        $quiz = $DB->get_record('quiz', ['id' => $mod->instance], 'timelimit', MUST_EXIST);
+        $quiz = $DB->get_record('quiz', ['id' => $mod->instance], 'id, timelimit', MUST_EXIST);
+        // Timelimit override for user.
+        // TODO - is there a core function for this?
+        // TODO - check with Alex about groups.
+        // TODO - check with Alex that duration gets the override from SITS, not timeclose.
+        $override = $DB->get_record('quiz_overrides', ['quiz' => $quiz->id, 'userid' => $USER->id], 'timelimit');
+        if ($override) {
+            $quiz->timelimit = $override->timelimit;
+        }
+
         if ($quiz->timelimit > 0) {
             $template->duration = format_time($quiz->timelimit);
         }
