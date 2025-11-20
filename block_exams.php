@@ -161,21 +161,32 @@ class block_exams extends block_base {
         $template->img = course_summary_exporter::get_course_image($courseobject);
         $template->name = $mod->name;
         $template->url = new moodle_url('/mod/quiz/view.php', ['id' => $mod->id]);
-        $template->timeopen = $mod->customdata['timeopen'];
+        // Custom date format including day (userdate strftimedatetime does not have this).
+        // Note - only mods with timeopen get passed to get_exam.
+        $timeopen = new DateTime();
+        $timeopen->setTimestamp($mod->customdata['timeopen']);
+        $template->timeopen = $timeopen->format("l dS M · g:ia");
 
-        // TODO - timelimit - is there a better core way to get this?
-        $quiz = $DB->get_record('quiz', ['id' => $mod->instance], 'id, timelimit', MUST_EXIST);
+        // Add a 'today' flag to the template if the exam is today.
+        $today = new DateTime('today');
+        if ($timeopen->format('Y-m-d') == $today->format('Y-m-d')) {
+            $template->today = true;
+        }
+
         // Timelimit override for user.
         // TODO - is there a core function for this?
         // TODO - check with Alex about groups.
         // TODO - check with Alex that duration gets the override from SITS, not timeclose.
-        $override = $DB->get_record('quiz_overrides', ['quiz' => $quiz->id, 'userid' => $USER->id], 'timelimit');
-        if ($override) {
-            $quiz->timelimit = $override->timelimit;
-        }
-
-        if ($quiz->timelimit > 0) {
-            $template->duration = format_time($quiz->timelimit);
+        $override = $DB->get_record('quiz_overrides', ['quiz' => $mod->instance, 'userid' => $USER->id], 'timelimit');
+        if (isset($override->timelimit)) {
+            $template->duration = format_time($override->timelimit);
+        } else {
+            // Default timelimit for quiz.
+            // TODO - is there a core function for this?
+            $quiz = $DB->get_record('quiz', ['id' => $mod->instance], 'timelimit', MUST_EXIST);
+            if ($quiz->timelimit > 0) {
+                $template->duration = format_time($quiz->timelimit);
+            }
         }
 
         return $template;
@@ -214,4 +225,3 @@ class block_exams extends block_base {
         return false;
     }
 }
-

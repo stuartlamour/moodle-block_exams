@@ -39,33 +39,39 @@
 <p>{{#str}} examinto, block_exams {{/str}}</p>
 
 <ol class="list-unstyled">
-  {{#exams}}
-    <li class="my-4">
-        <div class="d-flex">
+{{#exams}}
+  <li class="my-4">
+      <div class="d-flex">
 
-          <div class="mr-3 bg-cover bg-light rounded-circle flex-shrink-0" style="background-image: url('{{{img}}}'); height: 4rem; width: 4rem;"></div>
+        <div class="mr-3 bg-cover bg-light rounded-circle flex-shrink-0" style="background-image: url('{{{img}}}'); height: 4rem; width: 4rem;"></div>
+
+        <div>
+          <div class="small text-muted">{{{coursename}}}</div>
+          <a href="{{url}}">{{name}}</a>
 
           <div>
-            <div class="small text-muted">{{{coursename}}}</div>
-            <a href="{{url}}">{{name}}</a>
+            {{#today}}
+            <span class="badge badge-warning badge-pill mt-1">
+              <i class="fa-regular fa-clock my-1 mr-1"></i>
+              {{#str}} today {{/str}}
+            </span>
+            {{/today}}
 
-            <br>
             <span class="sr-only">{{#str}} examdate, block_exams {{/str}} </span>
-            {{#userdate}}
-              {{timeopen}}, {{#str}} strftimedatetime, langconfig {{/str}}
-            {{/userdate}}
-             ·
+            {{timeopen}}
+            ·
             <span class="sr-only">{{#str}} examduration, block_exams {{/str}} </span> {{duration}}
-
           </div>
+
         </div>
-    </li>
-  {{/exams}}
+      </div>
+  </li>
+{{/exams}}
 </ol>
 
 <hr>
 <p>
-  <i class="fa-solid fa-circle-question mr-2"></i>
+  <i class="fa-solid fa-circle-question mr-1"></i>
   {{#str}} examhelp, block_exams {{/str}}
 </p>
 <hr>
