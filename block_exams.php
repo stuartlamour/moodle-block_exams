@@ -15,7 +15,7 @@
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
 use core_course\external\course_summary_exporter;
-use local_assess_type\assess_type;
+use local_sitsgradepush\manager as sitsmanager;
 
 /**
  * Block definition class for the block_exams plugin.
@@ -59,7 +59,7 @@ class block_exams extends block_base {
         $this->content->footer = '';
 
         $template = new stdClass();
-        $template->exams = $this->get_exams();
+        $template->exams = $this->get_exams_sits();
 
         // Hide the block when no exams.
         if (!$template->exams) {
@@ -73,98 +73,58 @@ class block_exams extends block_base {
     }
 
     /**
-     * Gets the user exams.
-     * // TODO - this is just fake data to test ui.
+     * Get the exams from sits for a user.
      *
      * @return array - the block content.
      */
-    public function get_exams(): array {
+    public function get_exams_sits(): array {
         global $USER;
         $exams = [];
+        $courseimages = [];
 
-        // TODO - MOCK DATA.
-        // This will be something from sits, but using summative from local_assess_type for now.
-        // NOTE - I'm not sure how much of this code will be useful once we have the sits intigration.
+        $sitsmanager = sitsmanager::get_manager();
+        $courseexams = $sitsmanager->get_student_exams($USER->id, 7);
+        $courseexams = array_map(function($examdata) {
+            return (object)$examdata;
+        }, $courseexams);
 
-        // Get user active courses.
-        $fields = ['id', 'fullname', 'visible'];
-        // TODO - only this academic year form ucl setting.
-        $courses = enrol_get_users_courses($USER->id, true, $fields);
-        foreach ($courses as $course) {
-            // Filter out not visible.
-            if ($course->visible) {
-                // Course object for mustache.
-                $courseobject = new stdClass();
-                $courseobject->id = $course->id;
-                $courseobject->fullname = $course->fullname;
-
-                // TODO - MOCK DATA.
-                // This will be something from sits, but using summative from local_assess_type for now.
-                // NOTE - I'm not sure how much of this code will be useful once we have the sits intigration.
-
-                // Get mod ids for a course.
-                $modinfo = get_fast_modinfo($course->id, $USER->id);
-                $mods = $modinfo->get_cms();
-
-                // Quiz mod ids - visible and with timeopen today to +7 days.
-                $quizids = [];
-                foreach ($mods as $mod) {
-                    if ($mod->modname === 'quiz' && $mod->visible) {
-                        // Only quizes with open time in next 7 days.
-                        if (isset($mod->customdata['timeopen'])) {
-                            // TODO - messy, clean up.
-                            $examstart = (int)$mod->customdata['timeopen'];
-                            if ($examstart >= strtotime('today')
-                                && $examstart < strtotime('+7 days', strtotime('today'))
-                                ) {
-                                $quizids[] = $mod->id;
-                            }
-                        }
-                    }
-                }
-
-                // TODO - MOCK DATA.
-                // This will be something from sits, but using summative from local_assess_type for now.
-                $courseexams = assess_type::get_assess_type_records_by_courseid($course->id, "1");
-
-                // Only exams where cmid in quizids.
-                foreach ($courseexams as $courseexam) {
-                    if (in_array($courseexam->cmid, $quizids)) {
-                        $mod = $modinfo->get_cm($courseexam->cmid);
-                        // TODO - make this better - index should always be unique.
-                        // NOTE - This is nasty but no exams should have same open time, or something is very wrong.
-                        $exams[$mod->customdata['timeopen']] = $this->get_exam($mod, $courseobject);
-                    }
-                }
+        foreach ($courseexams as $exam) {
+            // If not in cache, get the course image.
+            if (!array_key_exists($exam->courseid, $courseimages)) {
+                $courseimages[$exam->courseid] = course_summary_exporter::get_course_image((object)['id' => $exam->courseid]);
             }
+           $exam->courseimage = $courseimages[$exam->courseid];
+
+            // NOTE - No exams should have same open time, or something is very wrong.
+            $exams[$exam->timeopen] = $this->get_exam($exam);
         }
 
         // Sort exams by timeopen.
         if ($exams) {
             ksort($exams);
         }
+
         return array_values($exams);
     }
 
     /**
      * User exam data for mustache.
      *
-     * @param cm_info $mod The course module object (cm).
-     * @param stdClass $courseobject The course object.
+     * @param stdClass $courseexam - the course exam data.
      * @return stdClass - mustache data.
      */
-    public function get_exam(cm_info $mod, stdClass $courseobject): stdClass {
+    public function get_exam($exam): stdClass {
         global $USER, $DB;
 
         $template = new stdClass();
-        $template->coursename = $courseobject->fullname;
-        $template->img = course_summary_exporter::get_course_image($courseobject);
-        $template->name = $mod->name;
-        $template->url = new moodle_url('/mod/quiz/view.php', ['id' => $mod->id]);
+        $template->coursename = $exam->coursename;
+        $template->img = $exam->courseimage;
+        $template->name = $exam->name;
+        $template->url = new moodle_url('/mod/quiz/view.php', ['id' => $exam->cmid]);
+
         // Custom date format including day (userdate strftimedatetime does not have this).
-        // Note - only mods with timeopen get passed to get_exam.
         $timeopen = new DateTime();
-        $timeopen->setTimestamp($mod->customdata['timeopen']);
+        $timeopen->setTimestamp($exam->timeopen);
         $template->timeopen = $timeopen->format("l dS M · g:ia");
 
         // Add a 'today' flag to the template if the exam is today.
@@ -173,21 +133,7 @@ class block_exams extends block_base {
             $template->today = true;
         }
 
-        // Timelimit override for user.
-        // TODO - is there a core function for this?
-        // TODO - check with Alex about groups.
-        // TODO - check with Alex that duration gets the override from SITS, not timeclose.
-        $override = $DB->get_record('quiz_overrides', ['quiz' => $mod->instance, 'userid' => $USER->id], 'timelimit');
-        if (isset($override->timelimit)) {
-            $template->duration = format_time($override->timelimit);
-        } else {
-            // Default timelimit for quiz.
-            // TODO - is there a core function for this?
-            $quiz = $DB->get_record('quiz', ['id' => $mod->instance], 'timelimit', MUST_EXIST);
-            if ($quiz->timelimit > 0) {
-                $template->duration = format_time($quiz->timelimit);
-            }
-        }
+        $template->duration = format_time($exam->timelimit);
 
         return $template;
     }
